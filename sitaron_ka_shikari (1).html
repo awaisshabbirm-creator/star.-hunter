@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ستاروں کا شکاری — HTML5 Game</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;min-height:100vh;background:radial-gradient(circle at top,#27366f,#10152f 65%);font-family:system-ui,"Noto Nastaliq Urdu",sans-serif;color:#fff;display:flex;align-items:center;justify-content:center;padding:14px}
+  .wrap{width:min(100%,520px);text-align:center}
+  h1{font-size:clamp(25px,6vw,38px);margin:4px 0 2px;color:#ffe66d;text-shadow:0 3px 14px #ff9f1c}
+  .sub{margin:0 0 12px;color:#dbe5ff;font-size:14px}
+  .hud{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px}
+  .pill{flex:1;background:#ffffff16;border:1px solid #ffffff30;border-radius:14px;padding:8px;font-weight:700}
+  .gamebox{position:relative;border:2px solid #9eb4ff;border-radius:20px;overflow:hidden;box-shadow:0 14px 40px #0008;background:#101936}
+  canvas{display:block;width:100%;height:auto;touch-action:none}
+  .overlay{position:absolute;inset:0;background:#071027bb;display:flex;align-items:center;justify-content:center;padding:22px}
+  .panel{background:#202e5b;border:1px solid #ffffff55;border-radius:20px;padding:20px;max-width:310px;box-shadow:0 10px 35px #0008}
+  .panel h2{margin:0 0 8px;color:#ffe66d}.panel p{line-height:1.7;margin:6px 0 14px}
+  button{border:0;border-radius:999px;background:linear-gradient(135deg,#ffe66d,#ff9f1c);color:#271b3f;font-size:18px;font-weight:900;padding:11px 26px;cursor:pointer;box-shadow:0 5px 0 #b95d16}
+  button:active{transform:translateY(3px);box-shadow:0 2px 0 #b95d16}
+  .hint{font-size:13px;color:#dbe5ff;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⭐ ستاروں کا شکاری ⭐</h1>
+  <p class="sub">ستارے پکڑو، بموں سے بچو — دیکھتے ہیں کتنے پوائنٹس بناتے ہو!</p>
+  <div class="hud">
+    <div class="pill">اسکور: <span id="score">0</span></div>
+    <div class="pill">جانیں: <span id="lives">❤️❤️❤️</span></div>
+    <div class="pill">لیول: <span id="level">1</span></div>
+  </div>
+  <div class="gamebox">
+    <canvas id="game" width="480" height="620" aria-label="Star catcher game"></canvas>
+    <div class="overlay" id="overlay">
+      <div class="panel">
+        <h2 id="panelTitle">کھیل شروع کریں!</h2>
+        <p id="panelText">اپنی ٹوکری کو حرکت دے کر ⭐ ستارے پکڑیں۔ 💣 بم سے بچیں۔ ہر 10 ستاروں کے بعد رفتار بڑھ جائے گی۔</p>
+        <button id="startBtn">چلو کھیلیں</button>
+      </div>
+    </div>
+  </div>
+  <p class="hint">موبائل: انگلی سے ٹوکری کو دائیں بائیں کریں • کمپیوٹر: ← → یا A / D</p>
+</div>
+<script>
+(() => {
+  const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+  const scoreEl=document.getElementById('score'), livesEl=document.getElementById('lives'), levelEl=document.getElementById('level');
+  const overlay=document.getElementById('overlay'), titleEl=document.getElementById('panelTitle'), textEl=document.getElementById('panelText'), startBtn=document.getElementById('startBtn');
+  const W=canvas.width,H=canvas.height;
+  let basket, drops, score, lives, level, running, last, spawn, keys, stars, raf;
+  function reset(){
+    basket={x:W/2-48,y:H-65,w:96,h:25}; drops=[];score=0;lives=3;level=1;spawn=0;last=0;keys={};running=true;
+    updateHud();overlay.style.display='none';cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
+  }
+  function updateHud(){scoreEl.textContent=score;livesEl.textContent='❤️'.repeat(lives);levelEl.textContent=level;}
+  function endGame(){
+    running=false;overlay.style.display='flex';titleEl.textContent='کھیل ختم! 🎉';textEl.textContent=`آپ کا اسکور ${score} ہے۔ ${score>=30?'واہ! آپ تو اسٹار ماسٹر ہیں!':'ایک بار پھر کوشش کریں، آپ بہتر کر سکتے ہیں!'}`;
+    startBtn.textContent='دوبارہ کھیلیں';
+  }
+  function roundedRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
+  function drawBackground(){
+    const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#172653');g.addColorStop(1,'#090f25');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+    for(let i=0;i<55;i++){let x=(i*83+29)%W,y=(i*137+17)%H;ctx.fillStyle=`rgba(255,255,255,${.25+(i%4)*.13})`;ctx.beginPath();ctx.arc(x,y,1.2+(i%3)*.5,0,Math.PI*2);ctx.fill();}
+    ctx.fillStyle='#ffffff0b';ctx.beginPath();ctx.arc(390,95,55,0,Math.PI*2);ctx.fill();
+  }
+  function drawStar(x,y,r,rot=0){
+    ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.beginPath();
+    for(let i=0;i<10;i++){let a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*.45:r;ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);}
+    ctx.closePath();ctx.fillStyle='#ffe66d';ctx.shadowColor='#ffbd35';ctx.shadowBlur=15;ctx.fill();ctx.restore();ctx.shadowBlur=0;
+  }
+  function drawBomb(x,y,r){ctx.fillStyle='#222';ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#ffb347';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(x+5,y-r+2);ctx.quadraticCurveTo(x+20,y-r-18,x+23,y-r-8);ctx.stroke();ctx.fillStyle='#ff5a5f';ctx.beginPath();ctx.arc(x-5,y-4,3,0,Math.PI*2);ctx.fill();}
+  function loop(t){
+    if(!running)return;let dt=Math.min((t-last)/16.67||1,2);last=t;
+    drawBackground();
+    if(keys.left)basket.x-=7*dt;if(keys.right)basket.x+=7*dt;
+    basket.x=Math.max(8,Math.min(W-basket.w-8,basket.x));
+    spawn+=dt;if(spawn>Math.max(17,42-level*3)){spawn=0;let bomb=Math.random()<.23;drops.push({x:24+Math.random()*(W-48),y:-25,r:bomb?17:15,bomb,speed:(2.4+Math.random()*1.8+level*.45),rot:0});}
+    for(let d of drops){d.y+=d.speed*dt;d.rot+=.04*dt;if(d.y+d.r>basket.y&&d.y-d.r<basket.y+basket.h&&d.x>basket.x-5&&d.x<basket.x+basket.w+5){d.caught=true;if(d.bomb){lives--;updateHud();if(lives<=0){endGame();return;}}else{score++;let next=1+Math.floor(score/10);if(next!==level)level=next;updateHud();}}}
+    drops=drops.filter(d=>!d.caught&&d.y<H+30);
+    // basket
+    roundedRect(basket.x,basket.y,basket.w,basket.h,8,'#ff9f43');
+    roundedRect(basket.x+5,basket.y+4,basket.w-10,6,3,'#ffd166');
+    ctx.strokeStyle='#ffe0a3';ctx.lineWidth=5;ctx.beginPath();ctx.arc(basket.x+ basket.w/2,basket.y+3, basket.w*.38,Math.PI,0);ctx.stroke();
+    for(let d of drops){if(d.bomb)drawBomb(d.x,d.y,d.r);else drawStar(d.x,d.y,d.r,d.rot);}
+    // score sparkle line
+    ctx.fillStyle='#ffffffaa';ctx.font='14px sans-serif';ctx.textAlign='center';ctx.fillText('⭐ پکڑو — 💣 سے بچو',W/2,28);
+    raf=requestAnimationFrame(loop);
+  }
+  function pointerMove(e){const rect=canvas.getBoundingClientRect();const x=(e.clientX-rect.left)*W/rect.width;basket.x=Math.max(8,Math.min(W-basket.w-8,x-basket.w/2));}
+  canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointerMove(e);});
+  canvas.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')pointerMove(e);});
+  window.addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=true;if(['ArrowRight','d','D'].includes(e.key))keys.right=true;});
+  window.addEventListener('keyup',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=false;if(['ArrowRight','d','D'].includes(e.key))keys.right=false;});
+  startBtn.addEventListener('click',reset);
+  drawBackground();roundedRect(W/2-48,H-65,96,25,8,'#ff9f43');drawStar(W/2,220,22);
+})();
+</script>
+</body>
+</html>
